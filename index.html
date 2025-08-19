@@ -40,9 +40,9 @@
         <input id="studentName" name="studentName" placeholder="Student name" required />
         <select id="teacher" name="teacher">
           <option value="">Select teacher (optional)</option>
-          <option>Ms. Smith</option>
-          <option>Mr. Lee</option>
-          <option>Ms. Gomez</option>
+          <option>Becerril</option>
+          <option>Cerwin</option>
+          <option>Diaz</option>
         </select>
       </div>
 
@@ -62,7 +62,7 @@
   </div>
 
 <script>
-const API_BASE = 'https://script.google.com/macros/s/AKfycbwcqyWKYBxqlAMolItN1aazFE26dP_BtH90NmkdA45XIAzzFTlPxFvAXaGDN4WCdsHL/exec';
+const API_BASE = 'https://script.google.com/macros/s/AKfycbwiWAHdTYmZ2_cqhZrKAK6i0Y4tvDHX_NzydYusZ2m0syWksT66_oh-WL9faFJ3TETv/exec';
 
 const qsWrap = document.getElementById('questions');
 const feedback = document.getElementById('feedback');
@@ -173,18 +173,22 @@ function collectAnswers() {
   return out;
 }
 
-async function submitAnswers(payload) {
-  const res = await fetch(API_BASE, {
-    method: 'POST',
-    headers: {'Content-Type': 'application/json'},
-    body: JSON.stringify(payload)
-  });
+async function submitAnswersFormEncoded(payload) {
+  const fd = new FormData();
+  fd.append('studentName', payload.studentName || '');
+  fd.append('teacher', payload.teacher || '');
+  // send all answers as a JSON string in one field
+  fd.append('answers', JSON.stringify(payload.answers || {}));
+
+  // IMPORTANT: no custom headers; let the browser set multipart/form-data
+  const res = await fetch(API_BASE, { method: 'POST', body: fd });
   if (!res.ok) throw new Error('Submit failed');
   const data = await res.json();
   if (data.status !== 'ok') throw new Error(data.message || 'API error');
   return data;
 }
 
+// ...then in your submit handler, call this instead of the JSON version:
 form.addEventListener('submit', async (e) => {
   e.preventDefault();
   feedback.innerHTML = '';
@@ -202,7 +206,7 @@ form.addEventListener('submit', async (e) => {
   };
 
   try {
-    const resp = await submitAnswers(payload);
+    const resp = await submitAnswersFormEncoded(payload);
     const ratio = `${resp.score}/${resp.total}`;
     const isGood = resp.score >= Math.ceil(resp.total * 0.7);
     feedback.innerHTML = `
@@ -211,8 +215,6 @@ form.addEventListener('submit', async (e) => {
       </div>
       <div class="muted">Submission ID: ${resp.submissionId}</div>
     `;
-    // Optional: show per-question correctness
-    // console.log(resp.perQuestion);
   } catch (err) {
     feedback.innerHTML = `<div class="result bad">Error: ${err.message}</div>`;
   }
@@ -235,4 +237,5 @@ document.getElementById('resetBtn').addEventListener('click', () => {
 })();
 </script>
 </body>
+</html>
 </html>
