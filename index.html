@@ -1,0 +1,238 @@
+
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<title>Reading Comprehension Quiz</title>
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<style>
+  :root { --bg:#f7f7fb; --card:#fff; --ink:#222; --muted:#666; --accent:#2b6cb0; --bad:#c53030; --good:#2f855a; }
+  body { font-family: system-ui, Arial, sans-serif; margin: 0; background: var(--bg); color: var(--ink); }
+  .wrap { max-width: 900px; margin: 32px auto; padding: 0 16px; }
+  .card { background: var(--card); border-radius: 14px; box-shadow: 0 4px 18px rgba(0,0,0,.06); padding: 20px; margin-bottom: 18px; }
+  h1 { margin: 0 0 8px; }
+  .passage { line-height: 1.6; color: var(--ink); }
+  .meta { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin-bottom: 16px; }
+  .meta input, .meta select { width: 100%; padding: 10px; border-radius: 10px; border: 1px solid #ddd; }
+  .question { margin: 16px 0; padding: 14px; border: 1px solid #eee; border-radius: 12px; }
+  .question.unanswered { border-color: var(--bad); background: #fff5f5; }
+  .question h3 { margin: 0 0 10px; font-size: 1rem; }
+  label.choice { display:block; margin: 6px 0; cursor: pointer; }
+  textarea { width: 100%; min-height: 90px; padding: 10px; border-radius: 10px; border:1px solid #ddd; }
+  .actions { display:flex; gap: 10px; }
+  button { background: var(--accent); color:#fff; border:0; border-radius: 12px; padding: 12px 16px; cursor:pointer; font-weight:600; }
+  button.secondary { background:#444; }
+  .result { padding: 12px 14px; border-radius: 10px; }
+  .result.good { background:#f0fff4; color:var(--good); border:1px solid #c6f6d5; }
+  .result.bad { background:#fff5f5; color:var(--bad); border:1px solid #fed7d7; }
+  .muted { color: var(--muted); font-size: .9rem; }
+</style>
+</head>
+<body>
+  <div class="wrap">
+    <div class="card">
+      <h1 id="title">Loading…</h1>
+      <div id="passage" class="passage muted">Fetching passage…</div>
+    </div>
+
+    <form id="quiz" class="card">
+      <div class="meta">
+        <input id="studentName" name="studentName" placeholder="Student name" required />
+        <select id="teacher" name="teacher">
+          <option value="">Select teacher (optional)</option>
+          <option>Ms. Smith</option>
+          <option>Mr. Lee</option>
+          <option>Ms. Gomez</option>
+        </select>
+      </div>
+
+      <div id="questions"></div>
+
+      <div class="actions">
+        <button type="submit">Submit</button>
+        <button type="button" class="secondary" id="resetBtn">Reset</button>
+      </div>
+
+      <div id="feedback" style="margin-top:12px;"></div>
+    </form>
+
+    <div class="card muted">
+      <strong>Tip:</strong> Update the Google Sheet to change questions or passage—this page will reflect it next load.
+    </div>
+  </div>
+
+<script>
+const API_BASE = 'https://script.google.com/macros/s/AKfycbwcqyWKYBxqlAMolItN1aazFE26dP_BtH90NmkdA45XIAzzFTlPxFvAXaGDN4WCdsHL/exec';
+
+const qsWrap = document.getElementById('questions');
+const feedback = document.getElementById('feedback');
+const titleEl = document.getElementById('title');
+const passageEl = document.getElementById('passage');
+const form = document.getElementById('quiz');
+
+let QUESTIONS = [];
+
+async function fetchQuestions() {
+  const url = API_BASE + '?action=questions';
+  const res = await fetch(url, { method: 'GET' });
+  if (!res.ok) throw new Error('Failed to fetch questions');
+  const data = await res.json();
+  if (data.status !== 'ok') throw new Error(data.message || 'API error');
+  return data;
+}
+
+function renderQuestions(data) {
+  titleEl.textContent = data.passage.title || 'Reading Comprehension';
+  passageEl.innerHTML = data.passage.html || '';
+  QUESTIONS = data.questions || [];
+
+  qsWrap.innerHTML = '';
+  QUESTIONS.forEach((q, idx) => {
+    const qDiv = document.createElement('div');
+    qDiv.className = 'question';
+    qDiv.dataset.type = q.type;
+    qDiv.dataset.qid = q.id;
+
+    const qNum = idx + 1;
+    const h = document.createElement('h3');
+    h.innerHTML = `${qNum}. ${q.question}`;
+    qDiv.appendChild(h);
+
+    if (q.type === 'radio') {
+      q.choices.forEach((choice, cIdx) => {
+        const id = `${q.id}_${cIdx}`;
+        const lbl = document.createElement('label');
+        lbl.className = 'choice';
+        lbl.htmlFor = id;
+        lbl.innerHTML = `<input type="radio" id="${id}" name="${q.id}" value="${escapeHtml(choice)}" required> ${escapeHtml(choice)}`;
+        qDiv.appendChild(lbl);
+      });
+    } else if (q.type === 'checkbox') {
+      q.choices.forEach((choice, cIdx) => {
+        const id = `${q.id}_${cIdx}`;
+        const lbl = document.createElement('label');
+        lbl.className = 'choice';
+        lbl.htmlFor = id;
+        lbl.innerHTML = `<input type="checkbox" id="${id}" name="${q.id}[]" value="${escapeHtml(choice)}"> ${escapeHtml(choice)}`;
+        qDiv.appendChild(lbl);
+      });
+      // Add helper note if you want exactly N
+      // const note = document.createElement('div');
+      // note.className = 'muted'; note.textContent = '(Select the best two answers)';
+      // qDiv.appendChild(note);
+    } else if (q.type === 'text') {
+      const ta = document.createElement('textarea');
+      ta.name = q.id; ta.required = true;
+      qDiv.appendChild(ta);
+    }
+
+    qsWrap.appendChild(qDiv);
+  });
+}
+
+function escapeHtml(s) {
+  return String(s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+}
+
+function validateAll() {
+  let ok = true;
+  let firstBad = null;
+  document.querySelectorAll('.question').forEach(q => {
+    q.classList.remove('unanswered');
+    const type = q.dataset.type;
+    const qid = q.dataset.qid;
+    if (type === 'radio') {
+      const chosen = q.querySelector(`input[name="${qid}"]:checked`);
+      if (!chosen) { ok = false; q.classList.add('unanswered'); if (!firstBad) firstBad = q; }
+    } else if (type === 'checkbox') {
+      const selected = q.querySelectorAll(`input[name="${qid}[]"]:checked`);
+      if (selected.length === 0) { ok = false; q.classList.add('unanswered'); if (!firstBad) firstBad = q; }
+    } else if (type === 'text') {
+      const ta = q.querySelector(`textarea[name="${qid}"]`);
+      if (!ta || !ta.value.trim()) { ok = false; q.classList.add('unanswered'); if (!firstBad) firstBad = q; }
+    }
+  });
+  if (!ok && firstBad) firstBad.scrollIntoView({behavior:'smooth', block:'center'});
+  return ok;
+}
+
+function collectAnswers() {
+  const out = {};
+  QUESTIONS.forEach(q => {
+    if (q.type === 'radio') {
+      const chosen = document.querySelector(`input[name="${q.id}"]:checked`);
+      out[q.id] = chosen ? chosen.value : '';
+    } else if (q.type === 'checkbox') {
+      const selected = Array.from(document.querySelectorAll(`input[name="${q.id}[]"]:checked`)).map(x => x.value);
+      out[q.id] = selected;
+    } else if (q.type === 'text') {
+      const ta = document.querySelector(`textarea[name="${q.id}"]`);
+      out[q.id] = ta ? ta.value.trim() : '';
+    }
+  });
+  return out;
+}
+
+async function submitAnswers(payload) {
+  const res = await fetch(API_BASE, {
+    method: 'POST',
+    headers: {'Content-Type': 'application/json'},
+    body: JSON.stringify(payload)
+  });
+  if (!res.ok) throw new Error('Submit failed');
+  const data = await res.json();
+  if (data.status !== 'ok') throw new Error(data.message || 'API error');
+  return data;
+}
+
+form.addEventListener('submit', async (e) => {
+  e.preventDefault();
+  feedback.innerHTML = '';
+
+  if (!validateAll()) {
+    feedback.innerHTML = `<div class="result bad">Please answer all questions.</div>`;
+    return;
+  }
+
+  const answers = collectAnswers();
+  const payload = {
+    studentName: document.getElementById('studentName').value.trim(),
+    teacher: document.getElementById('teacher').value.trim(),
+    answers
+  };
+
+  try {
+    const resp = await submitAnswers(payload);
+    const ratio = `${resp.score}/${resp.total}`;
+    const isGood = resp.score >= Math.ceil(resp.total * 0.7);
+    feedback.innerHTML = `
+      <div class="result ${isGood ? 'good' : 'bad'}">
+        <strong>Submitted!</strong> Score: <strong>${ratio}</strong>
+      </div>
+      <div class="muted">Submission ID: ${resp.submissionId}</div>
+    `;
+    // Optional: show per-question correctness
+    // console.log(resp.perQuestion);
+  } catch (err) {
+    feedback.innerHTML = `<div class="result bad">Error: ${err.message}</div>`;
+  }
+});
+
+document.getElementById('resetBtn').addEventListener('click', () => {
+  form.reset();
+  document.querySelectorAll('.question').forEach(q => q.classList.remove('unanswered'));
+  feedback.innerHTML = '';
+});
+
+(async function init() {
+  try {
+    const data = await fetchQuestions();
+    renderQuestions(data);
+  } catch (err) {
+    titleEl.textContent = 'Error loading quiz';
+    passageEl.textContent = err.message;
+  }
+})();
+</script>
+</body>
+</html>
